@@ -96,11 +96,20 @@ class TabularSectionMeta:
 
 
 @dataclass
+class EnumValueMeta:
+    name: str
+    synonym: str
+
+
+@dataclass
 class ObjectMeta:
     name: str
     synonym: str
     attributes: list[AttributeMeta] = field(default_factory=list)
+    dimensions: list[AttributeMeta] = field(default_factory=list)
+    resources: list[AttributeMeta] = field(default_factory=list)
     tabular_sections: list[TabularSectionMeta] = field(default_factory=list)
+    enum_values: list[EnumValueMeta] = field(default_factory=list)
 
 
 def _parse_attribute(attr_el: ET.Element) -> AttributeMeta:
@@ -112,6 +121,16 @@ def _parse_attribute(attr_el: ET.Element) -> AttributeMeta:
     synonym = _v8_content(props.find(f"{{{_NS_MD}}}Synonym"))
     types = _parse_types(props)
     return AttributeMeta(name=name, synonym=synonym, types=types)
+
+
+def _parse_enum_value(val_el: ET.Element) -> EnumValueMeta:
+    props = val_el.find(f"{{{_NS_MD}}}Properties")
+    if props is None:
+        return EnumValueMeta(name="?", synonym="")
+    name_el = props.find(f"{{{_NS_MD}}}Name")
+    name = name_el.text or "" if name_el is not None else ""
+    synonym = _v8_content(props.find(f"{{{_NS_MD}}}Synonym"))
+    return EnumValueMeta(name=name, synonym=synonym)
 
 
 def _parse_tabular_section(ts_el: ET.Element) -> TabularSectionMeta:
@@ -155,7 +174,10 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
     synonym = _v8_content(props_el.find(f"{{{_NS_MD}}}Synonym"))
 
     attributes: list[AttributeMeta] = []
+    dimensions: list[AttributeMeta] = []
+    resources: list[AttributeMeta] = []
     tabular_sections: list[TabularSectionMeta] = []
+    enum_values: list[EnumValueMeta] = []
 
     children_el = typed_el.find(f"{{{_NS_MD}}}ChildObjects")
     if children_el is not None:
@@ -163,12 +185,21 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
             tag = ch.tag
             if tag == f"{{{_NS_MD}}}Attribute":
                 attributes.append(_parse_attribute(ch))
+            elif tag == f"{{{_NS_MD}}}Dimension":
+                dimensions.append(_parse_attribute(ch))
+            elif tag == f"{{{_NS_MD}}}Resource":
+                resources.append(_parse_attribute(ch))
             elif tag == f"{{{_NS_MD}}}TabularSection":
                 tabular_sections.append(_parse_tabular_section(ch))
+            elif tag == f"{{{_NS_MD}}}EnumValue":
+                enum_values.append(_parse_enum_value(ch))
 
     return ObjectMeta(
         name=name,
         synonym=synonym,
         attributes=attributes,
+        dimensions=dimensions,
+        resources=resources,
         tabular_sections=tabular_sections,
+        enum_values=enum_values,
     )

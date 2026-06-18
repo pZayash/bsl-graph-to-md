@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bsl_graph_to_md.bsl_parser import Procedure
+from bsl_graph_to_md.event_parser import EventSubscription
 from bsl_graph_to_md.form_parser import DynamicListSource, FormEvent
 from bsl_graph_to_md.meta_parser import ObjectMeta
 
@@ -101,6 +102,39 @@ def emit_skd_md(
     return "\n".join(lines) + "\n"
 
 
+def emit_event_subscription_md(
+    fqn: str,
+    source_rel: str,
+    sub: EventSubscription,
+) -> str:
+    """Produce .md content for one event subscription (source → handler edge)."""
+    title = sub.synonym or sub.name
+    handler = f"[[ОбщийМодуль.{sub.handler_module}.Модуль#{sub.handler_method}]]"
+    lines: list[str] = [
+        "---",
+        f"fqn: {fqn}",
+        f"title: {title}",
+        f"synonym: {sub.synonym}",
+        f"event: {sub.event}",
+        f"source: {source_rel}",
+        "---",
+        "",
+        f"# {fqn}",
+        "",
+        f"**Событие:** {sub.event}",
+        "",
+        f"**Обработчик:** {handler}",
+        "",
+    ]
+    if sub.sources:
+        lines.append("## Источники")
+        lines.append("")
+        for s in sub.sources:
+            lines.append(f"- [[{s}]]")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
 def emit_object_md(
     fqn: str,
     source_rel: str,
@@ -124,15 +158,30 @@ def emit_object_md(
         lines.append(f"**Синоним:** {meta.synonym}")
         lines.append("")
 
-    if meta.attributes:
-        lines.append("## Реквизиты")
+    def _attr_table(heading: str, attrs: list) -> None:
+        if not attrs:
+            return
+        lines.append(f"## {heading}")
         lines.append("")
         lines.append("| Имя | Тип | Синоним |")
         lines.append("|-----|-----|---------|")
-        for attr in meta.attributes:
+        for attr in attrs:
             types_str = ", ".join(attr.types) if attr.types else ""
             lines.append(f"| {attr.name} | {types_str} | {attr.synonym} |")
         lines.append("")
+
+    if meta.enum_values:
+        lines.append("## Значения")
+        lines.append("")
+        lines.append("| Имя | Синоним |")
+        lines.append("|-----|---------|")
+        for val in meta.enum_values:
+            lines.append(f"| {val.name} | {val.synonym} |")
+        lines.append("")
+
+    _attr_table("Измерения", meta.dimensions)
+    _attr_table("Ресурсы", meta.resources)
+    _attr_table("Реквизиты", meta.attributes)
 
     for ts in meta.tabular_sections:
         ts_title = f"{ts.name}" + (f" ({ts.synonym})" if ts.synonym and ts.synonym != ts.name else "")

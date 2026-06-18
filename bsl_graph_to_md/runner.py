@@ -9,14 +9,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from bsl_graph_to_md.bsl_parser import extract_qualified_calls, parse_procedures
-from bsl_graph_to_md.emitter import emit_module_md, emit_object_md, emit_skd_md
+from bsl_graph_to_md.emitter import (
+    emit_event_subscription_md,
+    emit_module_md,
+    emit_object_md,
+    emit_skd_md,
+)
+from bsl_graph_to_md.event_parser import parse_event_subscription
 from bsl_graph_to_md.form_parser import parse_dynamic_lists, parse_form_events
 from bsl_graph_to_md.fqn import FOLDER_TO_RUTYPE, bsl_path_to_fqn
 from bsl_graph_to_md.meta_parser import parse_object_meta
 from bsl_graph_to_md.query_parser import extract_query_tables
 from bsl_graph_to_md.skd_parser import is_skd_schema, parse_skd_tables
 
-META_VERSION = 3
+META_VERSION = 4
 
 
 @dataclass
@@ -24,6 +30,7 @@ class RunStats:
     bsl_processed: int = 0
     obj_processed: int = 0
     skd_processed: int = 0
+    evt_processed: int = 0
     md_created: int = 0
     skipped: int = 0
     errors_count: int = 0
@@ -238,6 +245,27 @@ def run(
         stats.skd_processed += 1
         stats.md_created += 1
 
+    # Pass 4: event subscriptions (config-defined source → handler edges)
+    evt_dir = conf_dir / "EventSubscriptions"
+    if evt_dir.is_dir():
+        for xml_path in sorted(evt_dir.glob("*.xml")):
+            sub = parse_event_subscription(xml_path)
+            if sub is None or not sub.name:
+                stats.skipped += 1
+                continue
+            fqn = f"ПодпискаНаСобытие.{sub.name}"
+            source_rel = str(xml_path.relative_to(conf_dir.parent)).replace("\\", "/")
+            md_content = emit_event_subscription_md(fqn, source_rel, sub)
+            out_path = out_dir / f"{fqn}.md"
+            try:
+                out_path.write_text(md_content, encoding="utf-8", newline="\n")
+            except OSError as exc:
+                errors.append(f"{source_rel}\twrite\t{exc}")
+                stats.errors_count += 1
+                continue
+            stats.evt_processed += 1
+            stats.md_created += 1
+
     stats.duration_seconds = round(time.perf_counter() - started, 3)
 
     if errors:
@@ -270,6 +298,7 @@ def _write_meta(
             "bsl_processed": stats.bsl_processed,
             "obj_processed": stats.obj_processed,
             "skd_processed": stats.skd_processed,
+            "evt_processed": stats.evt_processed,
             "md_created": stats.md_created,
             "skipped": stats.skipped,
             "errors": stats.errors_count,
