@@ -67,6 +67,26 @@ def _build_module_index(conf_dir: Path) -> dict[str, str]:
     return index
 
 
+def _build_object_index(conf_dir: Path) -> set[str]:
+    """
+    Build the set of object FQNs (`{RuType}.{Имя}`) that Pass 2 emits — one per
+    `conf/{Папка}/{Объект}.xml`. Used to filter query-table links so only links
+    to real objects are written (placeholder/foreign table names are dropped).
+    """
+    index: set[str] = set()
+    for folder, rutype in FOLDER_TO_RUTYPE.items():
+        folder_dir = conf_dir / folder
+        if not folder_dir.is_dir():
+            continue
+        for xml_path in folder_dir.glob("*.xml"):
+            index.add(f"{rutype}.{xml_path.stem}")
+    return index
+
+
+def _filter_existing(fqns: list[str], object_index: set[str]) -> list[str]:
+    return [f for f in fqns if f in object_index]
+
+
 def _form_xml_for_bsl(bsl_path: Path) -> Path | None:
     """
     Given a form module BSL path (.../Forms/FName/Ext/Form/Module.bsl),
@@ -144,6 +164,7 @@ def run(
 
     started = time.perf_counter()
     module_index = _build_module_index(conf_dir)
+    object_index = _build_object_index(conf_dir)
     stats = RunStats()
     errors: list[str] = []
 
@@ -166,7 +187,9 @@ def run(
         procs = parse_procedures(text)
         for proc in procs:
             proc.calls = extract_qualified_calls(proc.full_text, module_index)
-            proc.query_tables = extract_query_tables(proc.full_text)
+            proc.query_tables = _filter_existing(
+                extract_query_tables(proc.full_text), object_index
+            )
 
         # Form events + dynamic-list sources: attach if sibling Form.xml exists
         form_events = None
@@ -175,6 +198,11 @@ def run(
         if form_xml is not None:
             form_events = parse_form_events(form_xml) or None
             list_sources = parse_dynamic_lists(form_xml) or None
+            if list_sources:
+                for src in list_sources:
+                    src.query_tables = _filter_existing(src.query_tables, object_index)
+                    if src.main_table is not None and src.main_table not in object_index:
+                        src.main_table = None
 
         md_content = emit_module_md(
             fqn, source_rel, procs, module_index, form_events, list_sources
@@ -232,7 +260,7 @@ def run(
         skd_fqn, owner_fqn = fqns
         source_rel = str(xml_path.relative_to(conf_dir.parent)).replace("\\", "/")
 
-        tables = parse_skd_tables(xml_path)
+        tables = _filter_existing(parse_skd_tables(xml_path), object_index)
         md_content = emit_skd_md(skd_fqn, source_rel, owner_fqn or "", tables)
         out_path = out_dir / f"{skd_fqn}.md"
         try:

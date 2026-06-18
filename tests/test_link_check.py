@@ -37,6 +37,19 @@ def test_meta_files_skipped(tmp_path):
     assert report.total_links == 0
 
 
+def test_links_in_code_fence_ignored(tmp_path):
+    _md(
+        tmp_path,
+        "Обработка.X.Модуль",
+        "текст [[Реально.Висит]]\n\n```bsl\n// формат [[ВКоде.НеСсылка]]\n```\n",
+    )
+    report = check_links(tmp_path)
+    # only the link outside the fence counts
+    assert report.total_links == 1
+    assert "ВКоде.НеСсылка" not in report.dangling
+    assert "Реально.Висит" in report.dangling
+
+
 def test_occurrence_count(tmp_path):
     _md(tmp_path, "А.Б", "[[Нет.Цели]] [[Нет.Цели]] [[Нет.Цели]]")
     report = check_links(tmp_path)

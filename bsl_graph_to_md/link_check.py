@@ -22,6 +22,21 @@ _WIKILINK_RE = re.compile(r"\[\[([\w.]+)(?:#[\w.]+)?\]\]")
 _SKIP_STEMS = {"_meta", "_meta.run", "_errors", "_unresolved"}
 
 
+def _strip_code_fences(text: str) -> str:
+    """Drop fenced code blocks (```…```). Procedure bodies are copied verbatim,
+    so a `[[…]]`-looking token in BSL source/comments is not a navigation link
+    and must not be validated."""
+    out: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            out.append(line)
+    return "\n".join(out)
+
+
 @dataclass
 class LinkReport:
     md_files: int = 0
@@ -50,7 +65,7 @@ def check_links(out_dir: Path) -> LinkReport:
     total_links = 0
 
     for p in sorted(md_files):
-        text = p.read_text(encoding="utf-8")
+        text = _strip_code_fences(p.read_text(encoding="utf-8"))
         for m in _WIKILINK_RE.finditer(text):
             fqn = m.group(1).strip()
             if not fqn:
