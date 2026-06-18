@@ -1,0 +1,59 @@
+"""Tests for link-integrity check."""
+
+from bsl_graph_to_md.link_check import check_links, write_unresolved_log
+
+
+def _md(tmp_path, stem, body):
+    (tmp_path / f"{stem}.md").write_text(body, encoding="utf-8")
+
+
+def test_resolved_and_dangling(tmp_path):
+    _md(tmp_path, "Справочник.Контрагенты", "см. [[Справочник.Валюты]] и [[ОпределяемыйТип.Сумма]]")
+    _md(tmp_path, "Справочник.Валюты", "ничего")
+    # Справочник.Валюты exists → resolved; ОпределяемыйТип.Сумма missing → dangling
+    report = check_links(tmp_path)
+    assert report.md_files == 2
+    assert report.total_links == 2
+    assert report.dangling_targets == 1
+    assert "ОпределяемыйТип.Сумма" in report.dangling
+    assert report.by_prefix == {"ОпределяемыйТип": 1}
+
+
+def test_anchor_stripped(tmp_path):
+    _md(tmp_path, "А.Б", "[[ОбщийМодуль.X.Модуль#Метод]]")
+    _md(tmp_path, "ОбщийМодуль.X.Модуль", "тело")
+    report = check_links(tmp_path)
+    # anchor ignored; module file exists → no dangling
+    assert report.dangling_targets == 0
+    assert report.total_links == 1
+
+
+def test_meta_files_skipped(tmp_path):
+    _md(tmp_path, "_meta", "[[НеСчитается.Это]]")
+    _md(tmp_path, "Объект.Один", "нет ссылок")
+    report = check_links(tmp_path)
+    # _meta.md is skipped as both source and target
+    assert report.md_files == 1
+    assert report.total_links == 0
+
+
+def test_occurrence_count(tmp_path):
+    _md(tmp_path, "А.Б", "[[Нет.Цели]] [[Нет.Цели]] [[Нет.Цели]]")
+    report = check_links(tmp_path)
+    assert report.dangling["Нет.Цели"][0] == 3
+    assert report.dangling_occurrences == 3
+
+
+def test_unresolved_log_written_and_removed(tmp_path):
+    _md(tmp_path, "А.Б", "[[Нет.Цели]]")
+    report = check_links(tmp_path)
+    write_unresolved_log(tmp_path, report)
+    log = tmp_path / "_unresolved.log"
+    assert log.exists()
+    assert "Нет.Цели\t1\tА.Б" in log.read_text(encoding="utf-8")
+
+    # No dangling → log removed
+    _md(tmp_path, "Нет.Цели", "теперь существует")
+    report2 = check_links(tmp_path)
+    write_unresolved_log(tmp_path, report2)
+    assert not log.exists()
