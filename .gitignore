@@ -21,3 +21,8 @@ Thumbs.db
 
 # Local Claude Code settings (machine-specific paths)
 .claude/
+
+# Agent sandbox (local, machine-specific)
+/tools/sandbox/
+/.cursor/cli.json
+/.cursor/skills/sandbox/
