@@ -26,6 +26,7 @@ FOLDER_TO_RUTYPE: dict[str, str] = {
     "DocumentJournals": "ЖурналДокументов",
     "Sequences": "Последовательность",
     "FilterCriteria": "КритерийОтбора",
+    "DefinedTypes": "ОпределяемыйТип",
 }
 
 # Maps BSL module filename → Russian module suffix

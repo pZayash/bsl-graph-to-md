@@ -48,6 +48,27 @@ def test_enum_values(tmp_path):
     assert meta.attributes == []
 
 
+def test_defined_type_composite(tmp_path):
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="{_MD}" xmlns:v8="{_V8}">
+  <DefinedType>
+    <Properties>
+      <Name>СуммаИлиСсылка</Name>
+      {_syn("Сумма или ссылка")}
+      <Type>
+        <v8:Type>xs:decimal</v8:Type>
+        <v8:Type>cfg:DocumentRef.Продажа</v8:Type>
+      </Type>
+    </Properties>
+  </DefinedType>
+</MetaDataObject>"""
+    meta = parse_object_meta(_write(tmp_path, "СуммаИлиСсылка", xml))
+    assert meta is not None
+    assert meta.name == "СуммаИлиСсылка"
+    assert meta.value_types == ["Число", "[[Документ.Продажа]]"]
+    assert meta.attributes == []
+
+
 def test_register_dimensions_resources(tmp_path):
     def _prop(name, syn, typ):
         return (

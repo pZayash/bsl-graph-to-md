@@ -170,6 +170,13 @@ def emit_object_md(
             lines.append(f"| {attr.name} | {types_str} | {attr.synonym} |")
         lines.append("")
 
+    if meta.value_types:
+        lines.append("## Тип")
+        lines.append("")
+        for t in meta.value_types:
+            lines.append(f"- {t}")
+        lines.append("")
+
     if meta.enum_values:
         lines.append("## Значения")
         lines.append("")

@@ -27,6 +27,7 @@ _CFG_TO_RUTYPE: dict[str, str] = {
     "BusinessProcessRef": "БизнесПроцесс",
     "TaskRef": "Задача",
     "ExchangePlanRef": "ПланОбмена",
+    "DefinedType": "ОпределяемыйТип",
     "ExternalDataSourceTableRef": None,
 }
 
@@ -110,6 +111,7 @@ class ObjectMeta:
     resources: list[AttributeMeta] = field(default_factory=list)
     tabular_sections: list[TabularSectionMeta] = field(default_factory=list)
     enum_values: list[EnumValueMeta] = field(default_factory=list)
+    value_types: list[str] = field(default_factory=list)  # composite type (defined types)
 
 
 def _parse_attribute(attr_el: ET.Element) -> AttributeMeta:
@@ -172,6 +174,7 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
     name_el = props_el.find(f"{{{_NS_MD}}}Name")
     name = name_el.text or "" if name_el is not None else ""
     synonym = _v8_content(props_el.find(f"{{{_NS_MD}}}Synonym"))
+    value_types = _parse_types(props_el)  # composite type — populated for defined types
 
     attributes: list[AttributeMeta] = []
     dimensions: list[AttributeMeta] = []
@@ -202,4 +205,5 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
         resources=resources,
         tabular_sections=tabular_sections,
         enum_values=enum_values,
+        value_types=value_types,
     )
