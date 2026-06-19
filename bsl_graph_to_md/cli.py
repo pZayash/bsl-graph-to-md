@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         s = result.stats
         print(
             f"Готово: bsl={s.bsl_processed} obj={s.obj_processed} skd={s.skd_processed} "
-            f"evt={s.evt_processed} md={s.md_created} skipped={s.skipped} "
+            f"evt={s.evt_processed} job={s.job_processed} md={s.md_created} skipped={s.skipped} "
             f"errors={s.errors_count} ({s.duration_seconds}s)",
             file=sys.stderr,
         )

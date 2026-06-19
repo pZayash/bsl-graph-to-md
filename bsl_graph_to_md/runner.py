@@ -13,16 +13,18 @@ from bsl_graph_to_md.emitter import (
     emit_event_subscription_md,
     emit_module_md,
     emit_object_md,
+    emit_scheduled_job_md,
     emit_skd_md,
 )
 from bsl_graph_to_md.event_parser import parse_event_subscription
+from bsl_graph_to_md.scheduled_job_parser import parse_scheduled_job
 from bsl_graph_to_md.form_parser import parse_dynamic_lists, parse_form_events
 from bsl_graph_to_md.fqn import FOLDER_TO_RUTYPE, bsl_path_to_fqn
 from bsl_graph_to_md.meta_parser import parse_object_meta
 from bsl_graph_to_md.query_parser import extract_query_tables
 from bsl_graph_to_md.skd_parser import is_skd_schema, parse_skd_tables
 
-META_VERSION = 4
+META_VERSION = 5
 
 
 @dataclass
@@ -31,6 +33,7 @@ class RunStats:
     obj_processed: int = 0
     skd_processed: int = 0
     evt_processed: int = 0
+    job_processed: int = 0
     md_created: int = 0
     skipped: int = 0
     errors_count: int = 0
@@ -299,6 +302,30 @@ def run(
             stats.evt_processed += 1
             stats.md_created += 1
 
+    # Pass 5: scheduled jobs (config-defined timer → handler edges)
+    job_dir = conf_dir / "ScheduledJobs"
+    if job_dir.is_dir():
+        for xml_path in sorted(job_dir.glob("*.xml")):
+            job = parse_scheduled_job(xml_path)
+            if job is None or not job.name:
+                stats.skipped += 1
+                continue
+            fqn = f"РегламентноеЗадание.{job.name}"
+            source_rel = str(xml_path.relative_to(conf_dir.parent)).replace("\\", "/")
+            handler_exists = job.handler_module in module_index
+            md_content = emit_scheduled_job_md(
+                fqn, source_rel, job, handler_exists
+            )
+            out_path = out_dir / f"{fqn}.md"
+            try:
+                out_path.write_text(md_content, encoding="utf-8", newline="\n")
+            except OSError as exc:
+                errors.append(f"{source_rel}\twrite\t{exc}")
+                stats.errors_count += 1
+                continue
+            stats.job_processed += 1
+            stats.md_created += 1
+
     stats.duration_seconds = round(time.perf_counter() - started, 3)
 
     if errors:
@@ -332,6 +359,7 @@ def _write_meta(
             "obj_processed": stats.obj_processed,
             "skd_processed": stats.skd_processed,
             "evt_processed": stats.evt_processed,
+            "job_processed": stats.job_processed,
             "md_created": stats.md_created,
             "skipped": stats.skipped,
             "errors": stats.errors_count,

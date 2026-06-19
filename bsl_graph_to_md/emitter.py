@@ -6,6 +6,7 @@ from bsl_graph_to_md.bsl_parser import Procedure
 from bsl_graph_to_md.event_parser import EventSubscription
 from bsl_graph_to_md.form_parser import DynamicListSource, FormEvent
 from bsl_graph_to_md.meta_parser import ObjectMeta
+from bsl_graph_to_md.scheduled_job_parser import ScheduledJob
 
 
 def emit_module_md(
@@ -132,6 +133,41 @@ def emit_event_subscription_md(
         for s in sub.sources:
             lines.append(f"- [[{s}]]")
         lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def emit_scheduled_job_md(
+    fqn: str,
+    source_rel: str,
+    job: ScheduledJob,
+    handler_exists: bool = True,
+) -> str:
+    """Produce .md content for one scheduled job (timer → handler edge).
+
+    `handler_exists` gates the wikilink: when the handler common module has no
+    emitted .md (no Module.bsl), the handler is rendered as plain text so no
+    dangling link is written.
+    """
+    title = job.synonym or job.name
+    handler_ref = f"ОбщийМодуль.{job.handler_module}.Модуль#{job.handler_method}"
+    handler = f"[[{handler_ref}]]" if handler_exists else handler_ref
+    lines: list[str] = [
+        "---",
+        f"fqn: {fqn}",
+        f"title: {title}",
+        f"synonym: {job.synonym}",
+        f"use: {str(job.use).lower()}",
+        f"predefined: {str(job.predefined).lower()}",
+        f"source: {source_rel}",
+        "---",
+        "",
+        f"# {fqn}",
+        "",
+        f"**Обработчик:** {handler}",
+        "",
+        f"**Использование:** {'да' if job.use else 'нет'}",
+        "",
+    ]
     return "\n".join(lines) + "\n"
 
 
