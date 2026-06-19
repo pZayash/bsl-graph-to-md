@@ -1,6 +1,10 @@
 """Tests for link-integrity check."""
 
-from bsl_graph_to_md.link_check import check_links, write_unresolved_log
+from bsl_graph_to_md.link_check import (
+    check_links,
+    write_ungrounded_log,
+    write_unresolved_log,
+)
 
 
 def _md(tmp_path, stem, body):
@@ -19,13 +23,58 @@ def test_resolved_and_dangling(tmp_path):
     assert report.by_prefix == {"ОпределяемыйТип": 1}
 
 
-def test_anchor_stripped(tmp_path):
+def test_anchor_grounded(tmp_path):
     _md(tmp_path, "А.Б", "[[ОбщийМодуль.X.Модуль#Метод]]")
-    _md(tmp_path, "ОбщийМодуль.X.Модуль", "тело")
+    _md(tmp_path, "ОбщийМодуль.X.Модуль", "## Метод\n\nтело")
     report = check_links(tmp_path)
-    # anchor ignored; module file exists → no dangling
+    # module file exists AND has `## Метод` heading → grounded
     assert report.dangling_targets == 0
     assert report.total_links == 1
+    assert report.anchor_links == 1
+    assert report.ungrounded_anchors == 0
+
+
+def test_anchor_grounded_case_insensitive(tmp_path):
+    _md(tmp_path, "А.Б", "[[ОбщийМодуль.X.Модуль#метод]]")
+    _md(tmp_path, "ОбщийМодуль.X.Модуль", "## Метод\n")
+    report = check_links(tmp_path)
+    # 1C identifiers are case-insensitive
+    assert report.ungrounded_anchors == 0
+
+
+def test_anchor_ungrounded(tmp_path):
+    _md(tmp_path, "А.Б", "[[ОбщийМодуль.X.Модуль#НетТакого]]")
+    _md(tmp_path, "ОбщийМодуль.X.Модуль", "## ДругойМетод\n")
+    report = check_links(tmp_path)
+    # target exists but method heading missing → ungrounded edge
+    assert report.dangling_targets == 0
+    assert report.ungrounded_anchors == 1
+    assert report.ungrounded_occurrences == 1
+    assert "ОбщийМодуль.X.Модуль#НетТакого" in report.ungrounded
+
+
+def test_ungrounded_not_double_counted_when_target_missing(tmp_path):
+    _md(tmp_path, "А.Б", "[[Нет.Модуля#Метод]]")
+    report = check_links(tmp_path)
+    # missing target → dangling, NOT an ungrounded anchor
+    assert report.dangling_targets == 1
+    assert report.ungrounded_anchors == 0
+    assert report.anchor_links == 0
+
+
+def test_ungrounded_log_written_and_removed(tmp_path):
+    _md(tmp_path, "А.Б", "[[М.К.Модуль#Нет]]")
+    _md(tmp_path, "М.К.Модуль", "## Есть\n")
+    report = check_links(tmp_path)
+    write_ungrounded_log(tmp_path, report)
+    log = tmp_path / "_ungrounded.log"
+    assert log.exists()
+    assert "М.К.Модуль#Нет\t1\tА.Б" in log.read_text(encoding="utf-8")
+
+    _md(tmp_path, "А.Б", "[[М.К.Модуль#Есть]]")
+    report2 = check_links(tmp_path)
+    write_ungrounded_log(tmp_path, report2)
+    assert not log.exists()
 
 
 def test_meta_files_skipped(tmp_path):

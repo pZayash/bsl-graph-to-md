@@ -1,8 +1,11 @@
-"""Link-integrity check: find wikilinks `[[FQN]]` whose target .md is missing.
+"""Link-integrity check: find wikilinks `[[FQN]]` whose target .md is missing,
+and grounding check: find `[[FQN#anchor]]` whose target exists but lacks a
+`## anchor` heading (an ungrounded edge — a call/handler to a method that does
+not actually exist in the target module).
 
-Scans an already-generated corpus (no regeneration). Resolution is file-level:
-a link `[[Тип.Имя#Метод]]` is satisfied if `Тип.Имя.md` exists; the `#Метод`
-anchor is not verified here.
+Scans an already-generated corpus (no regeneration). Target resolution is
+file-level (`Тип.Имя.md` exists). Anchor grounding is heading-level and
+case-insensitive (1C identifiers are case-insensitive).
 """
 
 from __future__ import annotations
@@ -12,14 +15,14 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# `[[fqn]]` or `[[fqn#anchor]]`; capture the fqn part only.
+# `[[fqn]]` or `[[fqn#anchor]]`; capture fqn (group 1) and optional anchor (group 2).
 # FQN/anchor are word chars (incl. Cyrillic via \w) and dots — this deliberately
 # refuses to match across spaces/quotes/newlines, so a stray `[[` inside a code
 # block cannot pair with a distant `]]` and capture a garbage span.
-_WIKILINK_RE = re.compile(r"\[\[([\w.]+)(?:#[\w.]+)?\]\]")
+_WIKILINK_RE = re.compile(r"\[\[([\w.]+)(?:#([\w.]+))?\]\]")
 
 # Generated bookkeeping files — not link targets.
-_SKIP_STEMS = {"_meta", "_meta.run", "_errors", "_unresolved"}
+_SKIP_STEMS = {"_meta", "_meta.run", "_errors", "_unresolved", "_ungrounded"}
 
 
 def _strip_code_fences(text: str) -> str:
@@ -37,6 +40,15 @@ def _strip_code_fences(text: str) -> str:
     return "\n".join(out)
 
 
+def _headings(text: str) -> set[str]:
+    """Casefolded `## ` heading texts of a (fence-stripped) md document."""
+    out: set[str] = set()
+    for line in text.splitlines():
+        if line.startswith("## "):
+            out.add(line[3:].strip().casefold())
+    return out
+
+
 @dataclass
 class LinkReport:
     md_files: int = 0
@@ -48,33 +60,58 @@ class LinkReport:
     dangling: dict[str, tuple[int, str]] = field(default_factory=dict)
     # type prefix (first dotted segment) → dangling occurrences
     by_prefix: dict[str, int] = field(default_factory=dict)
+    # anchor grounding: links whose target exists but lacks the `## anchor` heading
+    anchor_links: int = 0           # total links that carry a #anchor
+    ungrounded_anchors: int = 0     # distinct "fqn#anchor" that are ungrounded
+    ungrounded_occurrences: int = 0
+    # "fqn#anchor" → (occurrences, first source file stem)
+    ungrounded: dict[str, tuple[int, str]] = field(default_factory=dict)
 
 
 def check_links(out_dir: Path) -> LinkReport:
     existing: set[str] = set()
+    headings: dict[str, set[str]] = {}
     md_files: list[Path] = []
-    for p in out_dir.glob("*.md"):
+    # (target, anchor|None, source_stem) — collected in one read pass so anchor
+    # grounding can resolve against the full heading index built below.
+    refs: list[tuple[str, str | None, str]] = []
+
+    for p in sorted(out_dir.glob("*.md")):
         if p.stem in _SKIP_STEMS:
             continue
         existing.add(p.stem)
         md_files.append(p)
-
-    targets_seen: set[str] = set()
-    dangling_count: dict[str, int] = defaultdict(int)
-    dangling_first: dict[str, str] = {}
-    total_links = 0
-
-    for p in sorted(md_files):
         text = _strip_code_fences(p.read_text(encoding="utf-8"))
+        headings[p.stem] = _headings(text)
         for m in _WIKILINK_RE.finditer(text):
             fqn = m.group(1).strip()
             if not fqn:
                 continue
-            total_links += 1
-            targets_seen.add(fqn)
-            if fqn not in existing:
-                dangling_count[fqn] += 1
-                dangling_first.setdefault(fqn, p.stem)
+            anchor = m.group(2)
+            refs.append((fqn, anchor, p.stem))
+
+    targets_seen: set[str] = set()
+    dangling_count: dict[str, int] = defaultdict(int)
+    dangling_first: dict[str, str] = {}
+    ungrounded_count: dict[str, int] = defaultdict(int)
+    ungrounded_first: dict[str, str] = {}
+    total_links = 0
+    anchor_links = 0
+
+    for fqn, anchor, src in refs:
+        total_links += 1
+        targets_seen.add(fqn)
+        if fqn not in existing:
+            dangling_count[fqn] += 1
+            dangling_first.setdefault(fqn, src)
+            continue
+        if anchor is None:
+            continue
+        anchor_links += 1
+        if anchor.casefold() not in headings.get(fqn, ()):
+            key = f"{fqn}#{anchor}"
+            ungrounded_count[key] += 1
+            ungrounded_first.setdefault(key, src)
 
     by_prefix: dict[str, int] = defaultdict(int)
     dangling: dict[str, tuple[int, str]] = {}
@@ -85,6 +122,12 @@ def check_links(out_dir: Path) -> LinkReport:
         prefix = fqn.split(".", 1)[0]
         by_prefix[prefix] += cnt
 
+    ungrounded: dict[str, tuple[int, str]] = {}
+    ung_occ = 0
+    for key, cnt in ungrounded_count.items():
+        ungrounded[key] = (cnt, ungrounded_first[key])
+        ung_occ += cnt
+
     return LinkReport(
         md_files=len(md_files),
         total_links=total_links,
@@ -93,6 +136,10 @@ def check_links(out_dir: Path) -> LinkReport:
         dangling_occurrences=occurrences,
         dangling=dangling,
         by_prefix=dict(by_prefix),
+        anchor_links=anchor_links,
+        ungrounded_anchors=len(ungrounded_count),
+        ungrounded_occurrences=ung_occ,
+        ungrounded=ungrounded,
     )
 
 
@@ -108,6 +155,24 @@ def write_unresolved_log(out_dir: Path, report: LinkReport) -> None:
         f"{fqn}\t{cnt}\t{src}"
         for fqn, (cnt, src) in sorted(
             report.dangling.items(), key=lambda kv: (-kv[1][0], kv[0])
+        )
+    ]
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_ungrounded_log(out_dir: Path, report: LinkReport) -> None:
+    """Write _ungrounded.log (fqn#anchor<TAB>occurrences<TAB>sample-source) for
+    edges whose target exists but lacks the referenced method heading, or remove
+    it when every anchor is grounded."""
+    log_path = out_dir / "_ungrounded.log"
+    if not report.ungrounded:
+        if log_path.exists():
+            log_path.unlink()
+        return
+    lines = [
+        f"{key}\t{cnt}\t{src}"
+        for key, (cnt, src) in sorted(
+            report.ungrounded.items(), key=lambda kv: (-kv[1][0], kv[0])
         )
     ]
     log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

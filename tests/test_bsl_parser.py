@@ -65,6 +65,23 @@ def test_unknown_module_not_in_calls() -> None:
     assert "РезультатОперации" not in mods
 
 
+def test_manager_method_not_a_module_call() -> None:
+    # `Справочники.Пользователи.ПустаяСсылка()` — Пользователи is a catalog
+    # manager, not the common module of the same name. The lookbehind must
+    # reject it even when "Пользователи" is a known module name.
+    index = {"Пользователи": "ОбщийМодуль.Пользователи.Модуль"}
+    bsl = (
+        "Процедура П()\n"
+        "\tСсылка = Справочники.Пользователи.ПустаяСсылка();\n"
+        "\tПользователи.ПрямойВызов();\n"
+        "КонецПроцедуры\n"
+    )
+    calls = extract_qualified_calls(bsl, index)
+    # direct call kept; chained manager method dropped
+    assert ("Пользователи", "ПрямойВызов") in calls
+    assert ("Пользователи", "ПустаяСсылка") not in calls
+
+
 def test_async_function() -> None:
     bsl = "Асинх Функция ПодключитьАсинх() Экспорт\n\tВозврат Ждать Что-то();\nКонецФункции\n"
     procs = parse_procedures(bsl)

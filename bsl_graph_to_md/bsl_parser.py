@@ -15,8 +15,13 @@ _PROC_DEF_RE = re.compile(
 _END_RE = re.compile(r"^(?:КонецПроцедуры|КонецФункции)\b", re.IGNORECASE)
 
 # Qualified call: ModuleName.ProcName(
+# The negative lookbehind `(?<![\w.])` requires ModuleName to be the HEAD of the
+# access chain — not preceded by a dot. This rejects manager/object method calls
+# like `Справочники.Пользователи.ПустаяСсылка()`, where `Пользователи` is a
+# catalog manager (not the common module of the same name) and `ПустаяСсылка` is
+# a platform method, not a module procedure.
 _QUALIFIED_CALL_RE = re.compile(
-    r"([А-Яа-яЁёA-Za-z_]\w*)\.([А-Яа-яЁёA-Za-z_]\w*)\s*\(",
+    r"(?<![\w.])([А-Яа-яЁёA-Za-z_]\w*)\.([А-Яа-яЁёA-Za-z_]\w*)\s*\(",
 )
 
 

@@ -6,7 +6,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from bsl_graph_to_md.link_check import check_links, write_unresolved_log
+from bsl_graph_to_md.link_check import (
+    check_links,
+    write_ungrounded_log,
+    write_unresolved_log,
+)
 from bsl_graph_to_md.runner import run
 
 DEFAULT_CONF = "conf"
@@ -49,6 +53,7 @@ def _verify(out_dir: Path) -> int:
         return 1
     report = check_links(out_dir)
     write_unresolved_log(out_dir, report)
+    write_ungrounded_log(out_dir, report)
     print(
         f"Проверка ссылок: файлов={report.md_files} ссылок={report.total_links} "
         f"целей={report.unique_targets} висячих={report.dangling_targets} "
@@ -60,6 +65,14 @@ def _verify(out_dir: Path) -> int:
         breakdown = ", ".join(f"{p}={c}" for p, c in top)
         print(f"Висячие по типам: {breakdown}", file=sys.stderr)
         print(f"Подробности: {out_dir / '_unresolved.log'}", file=sys.stderr)
+    print(
+        f"Заземление якорей: с якорем={report.anchor_links} "
+        f"незаземлённых={report.ungrounded_anchors} "
+        f"(вхождений={report.ungrounded_occurrences})",
+        file=sys.stderr,
+    )
+    if report.ungrounded:
+        print(f"Подробности: {out_dir / '_ungrounded.log'}", file=sys.stderr)
     return 0
 
 
