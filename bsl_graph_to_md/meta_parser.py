@@ -9,6 +9,16 @@ from pathlib import Path
 # Namespace URIs used in metadata XML
 _NS_MD = "http://v8.1c.ru/8.3/MDClasses"
 _NS_V8 = "http://v8.1c.ru/8.1/data/core"
+_NS_XR = "http://v8.1c.ru/8.3/xcf/readable"  # MDObjectRef items (RegisterRecords)
+
+# RegisterRecords item base type → Russian metatype (document movements).
+# Only register kinds are valid movement targets.
+_REGISTER_BASE_TO_RUTYPE: dict[str, str] = {
+    "AccumulationRegister": "РегистрНакопления",
+    "InformationRegister": "РегистрСведений",
+    "AccountingRegister": "РегистрБухгалтерии",
+    "CalculationRegister": "РегистрРасчета",
+}
 
 # cfg:TypeKind → Russian metadata type name
 _CFG_TO_RUTYPE: dict[str, str] = {
@@ -112,6 +122,7 @@ class ObjectMeta:
     tabular_sections: list[TabularSectionMeta] = field(default_factory=list)
     enum_values: list[EnumValueMeta] = field(default_factory=list)
     value_types: list[str] = field(default_factory=list)  # composite type (defined types)
+    register_records: list[str] = field(default_factory=list)  # document movements → register FQNs
 
 
 def _parse_attribute(attr_el: ET.Element) -> AttributeMeta:
@@ -123,6 +134,34 @@ def _parse_attribute(attr_el: ET.Element) -> AttributeMeta:
     synonym = _v8_content(props.find(f"{{{_NS_MD}}}Synonym"))
     types = _parse_types(props)
     return AttributeMeta(name=name, synonym=synonym, types=types)
+
+
+def _parse_register_records(props: ET.Element) -> list[str]:
+    """
+    Extract document movement targets from a Properties/RegisterRecords element.
+
+    Items are `<xr:Item>BaseType.Name</xr:Item>` (no cfg: prefix), e.g.
+    `AccumulationRegister.ПартииТоваров` → `РегистрНакопления.ПартииТоваров`.
+    Non-register bases are skipped. Order-preserving, deduplicated.
+    """
+    rr = props.find(f"{{{_NS_MD}}}RegisterRecords")
+    if rr is None:
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in rr.findall(f"{{{_NS_XR}}}Item"):
+        text = (item.text or "").strip()
+        dot = text.find(".")
+        if dot == -1:
+            continue
+        rutype = _REGISTER_BASE_TO_RUTYPE.get(text[:dot])
+        if rutype is None:
+            continue
+        fqn = f"{rutype}.{text[dot + 1:]}"
+        if fqn not in seen:
+            seen.add(fqn)
+            result.append(fqn)
+    return result
 
 
 def _parse_enum_value(val_el: ET.Element) -> EnumValueMeta:
@@ -175,6 +214,7 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
     name = name_el.text or "" if name_el is not None else ""
     synonym = _v8_content(props_el.find(f"{{{_NS_MD}}}Synonym"))
     value_types = _parse_types(props_el)  # composite type — populated for defined types
+    register_records = _parse_register_records(props_el)  # movements — populated for documents
 
     attributes: list[AttributeMeta] = []
     dimensions: list[AttributeMeta] = []
@@ -206,4 +246,5 @@ def parse_object_meta(xml_path: Path) -> ObjectMeta | None:
         tabular_sections=tabular_sections,
         enum_values=enum_values,
         value_types=value_types,
+        register_records=register_records,
     )

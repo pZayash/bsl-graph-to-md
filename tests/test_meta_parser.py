@@ -69,6 +69,30 @@ def test_defined_type_composite(tmp_path):
     assert meta.attributes == []
 
 
+def test_document_register_records(tmp_path):
+    xr = "http://v8.1c.ru/8.3/xcf/readable"
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="{_MD}" xmlns:v8="{_V8}" xmlns:xr="{xr}">
+  <Document>
+    <Properties>
+      <Name>АвансовыйОтчет</Name>
+      {_syn("Авансовый отчёт")}
+      <RegisterRecords>
+        <xr:Item xsi:type="xr:MDObjectRef" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">AccumulationRegister.ПартииТоваров</xr:Item>
+        <xr:Item xsi:type="xr:MDObjectRef" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">InformationRegister.Цены</xr:Item>
+        <xr:Item xsi:type="xr:MDObjectRef" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">AccumulationRegister.ПартииТоваров</xr:Item>
+      </RegisterRecords>
+    </Properties>
+  </Document>
+</MetaDataObject>"""
+    meta = parse_object_meta(_write(tmp_path, "АвансовыйОтчет", xml))
+    assert meta is not None
+    assert meta.register_records == [
+        "РегистрНакопления.ПартииТоваров",
+        "РегистрСведений.Цены",
+    ]
+
+
 def test_register_dimensions_resources(tmp_path):
     def _prop(name, syn, typ):
         return (

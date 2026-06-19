@@ -238,6 +238,11 @@ def run(
                 stats.skipped += 1
                 continue
 
+            if meta.register_records:
+                meta.register_records = _filter_existing(
+                    meta.register_records, object_index
+                )
+
             md_content = emit_object_md(fqn, source_rel, meta)
             out_path = out_dir / f"{fqn}.md"
             try:

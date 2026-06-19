@@ -170,6 +170,13 @@ def emit_object_md(
             lines.append(f"| {attr.name} | {types_str} | {attr.synonym} |")
         lines.append("")
 
+    if meta.register_records:
+        lines.append("## Движения")
+        lines.append("")
+        for r in meta.register_records:
+            lines.append(f"- [[{r}]]")
+        lines.append("")
+
     if meta.value_types:
         lines.append("## Тип")
         lines.append("")
