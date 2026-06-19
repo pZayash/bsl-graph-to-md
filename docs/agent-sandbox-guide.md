@@ -72,7 +72,7 @@ bash tools/sandbox/run.sh bsl-graph-to-md \
 Путь к данным на хосте задаётся в `tools/sandbox/sandbox.env`:
 
 ```bash
-KPSR_DATA_DIR="C:/!Pavl0/Работа/КПСР.new/кпср_unf2020.dev.git"
+KPSR_DATA_DIR="C:/path/to/data-repo"
 ```
 
 ## Развёртывание песочницы в новом проекте
