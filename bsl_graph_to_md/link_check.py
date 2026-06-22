@@ -24,6 +24,22 @@ _WIKILINK_RE = re.compile(r"\[\[([\w.]+)(?:#([\w.]+))?\]\]")
 # Generated bookkeeping files — not link targets.
 _SKIP_STEMS = {"_meta", "_meta.run", "_errors", "_unresolved", "_ungrounded"}
 
+# Heading of the derived backlink section appended by graph.write_backlinks.
+# Its links are computed from the graph, not authored source edges, so they are
+# stripped before scanning to keep the graph/grounding free of feedback edges.
+BACKLINK_HEADING = "## Входящие вызовы"
+
+
+def _strip_backlinks(text: str) -> str:
+    """Drop a derived backlink section (from its heading to EOF)."""
+    marker = "\n" + BACKLINK_HEADING
+    idx = text.find(marker)
+    if idx != -1:
+        return text[:idx]
+    if text.startswith(BACKLINK_HEADING):
+        return ""
+    return text
+
 
 def _strip_code_fences(text: str) -> str:
     """Drop fenced code blocks (```…```). Procedure bodies are copied verbatim,
@@ -68,27 +84,47 @@ class LinkReport:
     ungrounded: dict[str, tuple[int, str]] = field(default_factory=dict)
 
 
-def check_links(out_dir: Path) -> LinkReport:
-    existing: set[str] = set()
-    headings: dict[str, set[str]] = {}
-    md_files: list[Path] = []
-    # (target, anchor|None, source_stem) — collected in one read pass so anchor
-    # grounding can resolve against the full heading index built below.
-    refs: list[tuple[str, str | None, str]] = []
+@dataclass
+class ScanResult:
+    """Raw wikilink scan of a generated corpus, shared by link-checking and
+    graph-building so the corpus is read once.
 
+    `existing`  — stems of real `.md` targets (bookkeeping files excluded).
+    `headings`  — stem → casefolded `## ` heading texts (for anchor grounding).
+    `refs`      — every wikilink as (target_fqn, anchor|None, source_stem),
+                  collected from fence-stripped text.
+    """
+
+    existing: set[str] = field(default_factory=set)
+    headings: dict[str, set[str]] = field(default_factory=dict)
+    refs: list[tuple[str, str | None, str]] = field(default_factory=list)
+
+
+def scan_links(out_dir: Path) -> ScanResult:
+    """Read every `.md` once and extract existing stems, headings, and wikilink
+    references. The single read pass behind both `check_links` and the graph
+    builder."""
+    result = ScanResult()
     for p in sorted(out_dir.glob("*.md")):
         if p.stem in _SKIP_STEMS:
             continue
-        existing.add(p.stem)
-        md_files.append(p)
-        text = _strip_code_fences(p.read_text(encoding="utf-8"))
-        headings[p.stem] = _headings(text)
+        result.existing.add(p.stem)
+        text = _strip_code_fences(_strip_backlinks(p.read_text(encoding="utf-8")))
+        result.headings[p.stem] = _headings(text)
         for m in _WIKILINK_RE.finditer(text):
             fqn = m.group(1).strip()
             if not fqn:
                 continue
-            anchor = m.group(2)
-            refs.append((fqn, anchor, p.stem))
+            result.refs.append((fqn, m.group(2), p.stem))
+    return result
+
+
+def check_links(out_dir: Path) -> LinkReport:
+    scan = scan_links(out_dir)
+    existing = scan.existing
+    headings = scan.headings
+    refs = scan.refs
+    md_files = sorted(existing)
 
     targets_seen: set[str] = set()
     dangling_count: dict[str, int] = defaultdict(int)
